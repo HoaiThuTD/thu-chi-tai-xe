@@ -1,0 +1,244 @@
+import { createStore } from './store.js';
+
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => Math.round(n).toLocaleString('vi-VN') + ' đ';
+const k = n => { const a = Math.abs(n), s = n < 0 ? '−' : ''; return s + (a >= 1e6 ? (a / 1e6).toFixed(1).replace('.0', '') + 'tr' : Math.round(a / 1e3) + 'k'); };
+const pad = n => String(n).padStart(2, '0');
+const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const today = () => iso(new Date());
+const vnDate = s => { const [y, m, d] = s.split('-'); return d + '/' + m + '/' + y; };
+const parse = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const hm = () => { const d = new Date(); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const APPS = { xanh: 'Xanh SM', grab: 'Grab' };
+const LOGO = { xanh: 'XSM', grab: 'G' };
+const PHI = ['Gửi xe', 'Rửa xe'];
+const TH = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+const TABS = [{ id: 'xanh', n: 'Xanh SM' }, { id: 'grab', n: 'Grab' },
+  { id: 'chi', n: 'Chi tiêu', ic: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M16 14.5h2"/>' },
+  { id: 'tk', n: 'Thống kê', ic: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>' },
+  { id: 'bc', n: 'Báo cáo', ic: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"/>' }];
+
+const inc = e => (e.rong || 0) + (e.thuong || 0) + (e.tip || 0);
+const cost = e => e.t === 'chi' ? (e.amt || 0) : (e.bot || 0) + (e.phi || 0);
+const who = e => (e.note || 'Khách lẻ').split(/[,·]/)[0].trim() || 'Khách lẻ';
+const byTime = (a, b) => (a.tm || '') < (b.tm || '') ? -1 : (a.tm || '') > (b.tm || '') ? 1 : 0;
+
+let tab = 'xanh', pick = today(), cat = null, per = 'ngay', ref = new Date(), wref = new Date();
+let rFrom = iso(new Date(Date.now() - 6 * 864e5)), rTo = today(), modal = null, ready = false;
+try { const t = localStorage.getItem('thuchi.tab'); if (TABS.some(x => x.id === t)) tab = t; } catch (_) {}
+
+const store = createStore(() => ready && render());
+const E = () => store.all();
+
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2200); }
+
+function header() {
+  const t = today(), xs = E().filter(e => e.d === t), th = xs.filter(e => e.t === 'thu');
+  const thu = th.reduce((s, e) => s + inc(e), 0), chi = xs.reduce((s, e) => s + cost(e), 0), lai = thu - chi;
+  const no = E().filter(e => e.no).reduce((s, e) => s + inc(e), 0), goal = store.settings.goal || 1;
+  $('#hTitle').textContent = 'Lãi hôm nay ' + vnDate(t).slice(0, 5); $('#hBig').textContent = fmt(lai);
+  $('#hRow').innerHTML = `<span>Thu <b>${k(thu)}</b></span><span>Chi <b>${k(chi)}</b></span><span>Cuốc <b>${th.length}</b></span><span>Khách nợ <b>${k(no)}</b></span>`;
+  const p = Math.max(0, Math.min(100, lai / goal * 100));
+  $('#hGoal').innerHTML = `<span>Mục tiêu ${k(goal)}</span><div class="bar"><i style="width:${p}%"></i></div><span>${Math.round(p)}%</span>`;
+}
+
+const ical = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+const dateBox = () => `<label class="date">${ical}<input type="date" id="dt" value="${pick}" max="${today()}" aria-label="Ngày"></label>`;
+const nv = v => v ? Number(v).toLocaleString('vi-VN') : '';
+const money = (id, l, v = 0, w = '', q = true) => `<div class="${w}"><label for="${id}">${l}</label><div class="in"><input id="${id}" inputmode="numeric" autocomplete="off" placeholder="0" value="${nv(v)}"><span>đ</span></div>${q ? `<div class="quick">${[10, 20, 50, 100].map(x => `<button type="button" data-add="${id}" data-v="${x * 1000}">+${x}k</button>`).join('')}</div>` : ''}</div>`;
+
+function tripFields(e = {}) {
+  return `<div class="f">
+ ${money('rong', 'Ròng (thực nhận)', e.rong, 'w')}${money('thuong', 'Thưởng', e.thuong, '', false)}${money('tip', 'Tip', e.tip, '', false)}
+ ${money('bot', 'Trạm thu phí', e.bot, '', false)}
+ <div><label for="phiTen">Phí khác</label><select id="phiTen">${PHI.map(p => `<option ${p === e.phiTen ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+ ${money('phi', 'Số tiền phí khác', e.phi, 'w', false)}
+ <div class="w"><label for="note">Ghi chú (tên khách, SĐT, điểm đón…)</label><textarea id="note" rows="1" placeholder="VD: Chị Lan 0903…, sân bay">${esc(e.note)}</textarea></div>
+ <label class="chk w"><input type="checkbox" id="no" ${e.no ? 'checked' : ''}> Khách chưa trả (ghi nợ)</label></div>`;
+}
+const tripLine = e => `<li><div>${esc(e.tm)} · ${k(inc(e))}${e.no ? '<span class="tag">Nợ</span>' : ''}<small>${[e.bot ? 'Thu phí ' + k(e.bot) : '', e.phi ? esc(e.phiTen) + ' ' + k(e.phi) : '', e.thuong ? 'Thưởng ' + k(e.thuong) : '', e.tip ? 'Tip ' + k(e.tip) : '', esc(e.note)].filter(Boolean).join(' · ') || '&nbsp;'}</small></div><div class="acts"><span class="amt p">+${fmt(inc(e) - cost(e))}</span>${e.no ? `<label class="chk"><input type="checkbox" data-paid="${esc(e.id)}"> Đã trả</label>` : ''}<button class="x" data-edit="${esc(e.id)}">Sửa</button><button class="x" data-del="${esc(e.id)}">Xoá</button></div></li>`;
+
+function thuView(a) {
+  const rows = E().filter(e => e.t === 'thu' && e.app === a && e.d === pick).sort(byTime).reverse();
+  return `<form class="card" id="frm"><h2><span><span class="logo ${a}">${LOGO[a]}</span>Thêm cuốc</span> ${dateBox()}</h2>${tripFields()}<button class="go">NHẬP CUỐC</button></form>
+ <div class="card"><h2>${pick === today() ? 'Hôm nay' : vnDate(pick)} <span class="cnt">${rows.length} cuốc đã nhập</span></h2>${rows.length ? `<ul class="list">${rows.map(tripLine).join('')}</ul>` : '<div class="empty">Chưa có cuốc nào.</div>'}</div>`;
+}
+function chiView() {
+  const cats = store.settings.chiCats; if (!cats.includes(cat)) cat = cats[0];
+  const rows = E().filter(e => e.t === 'chi' && e.d === pick).sort(byTime).reverse();
+  return `<form class="card" id="frm"><h2>Chi tiêu ${dateBox()}</h2>
+ <label>Loại chi</label><div class="chips" id="chips">${cats.map(c => `<button type="button" class="${c === cat ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}<button type="button" data-newcat="1">+ Thêm</button></div>
+ <div class="f" style="margin-top:10px">${money('amt', 'Số tiền', 0, 'w')}<div class="w"><label for="note">Ghi chú (không bắt buộc)</label><textarea id="note" rows="1" placeholder="VD: thay dầu, trạm sạc…"></textarea></div></div>
+ <button class="go">NHẬP</button></form>
+ <div class="card"><h2>Đã chi ${pick === today() ? 'hôm nay' : vnDate(pick)}</h2>${rows.length ? `<ul class="list">${rows.map(e => `<li><div>${esc(e.cat)}<small>${esc(e.note) || '&nbsp;'}</small></div><div class="acts"><span class="amt m">−${fmt(e.amt)}</span><button class="x" data-edit="${esc(e.id)}">Sửa</button><button class="x" data-del="${esc(e.id)}">Xoá</button></div></li>`).join('')}</ul>` : '<div class="empty">Chưa có khoản chi nào.</div>'}
+ <p class="cnt" style="margin:8px 0 0">Trạm thu phí, gửi xe, rửa xe đã nhập trong cuốc thì không cần nhập lại ở đây.</p></div>`;
+}
+
+function range() {
+  const d = ref;
+  if (per === 'ngay') { const s = iso(d); return { a: s, b: s, lab: vnDate(s), days: [] }; }
+  if (per === 'tuan') { const m = new Date(d); m.setDate(d.getDate() - ((d.getDay() + 6) % 7)); const ds = [...Array(7)].map((_, i) => { const x = new Date(m); x.setDate(m.getDate() + i); return iso(x); }); return { a: ds[0], b: ds[6], lab: vnDate(ds[0]).slice(0, 5) + ' – ' + vnDate(ds[6]), days: ds }; }
+  if (per === 'thang') { const p = d.getFullYear() + '-' + pad(d.getMonth() + 1), n = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); return { a: p + '-01', b: p + '-' + pad(n), lab: 'Tháng ' + (d.getMonth() + 1) + '/' + d.getFullYear(), days: [...Array(n)].map((_, i) => p + '-' + pad(i + 1)) }; }
+  if (per === 'nam') { const y = String(d.getFullYear()); return { a: y + '-01-01', b: y + '-12-31', lab: 'Năm ' + y, months: [...Array(12)].map((_, i) => y + '-' + pad(i + 1)) }; }
+  const a = rFrom <= rTo ? rFrom : rTo, b = rFrom <= rTo ? rTo : rFrom, ds = [];
+  for (let x = parse(a); iso(x) <= b && ds.length < 93; x.setDate(x.getDate() + 1)) ds.push(iso(x));
+  return { a, b, lab: vnDate(a) + ' – ' + vnDate(b), days: ds };
+}
+const inR = R => e => e.d >= R.a && e.d <= R.b;
+
+function catsOf(xs, tag = '') {
+  const c = {};
+  xs.forEach(e => { if (e.t === 'chi') c[e.cat] = (c[e.cat] || 0) + e.amt; else { if (e.bot) { const n = 'Trạm thu phí' + tag; c[n] = (c[n] || 0) + e.bot; } if (e.phi) { const n = e.phiTen + tag; c[n] = (c[n] || 0) + e.phi; } } });
+  return Object.entries(c).sort((a, b) => b[1] - a[1]);
+}
+
+function debtCard() {
+  const ds = E().filter(e => e.no).sort((x, y) => x.d < y.d ? 1 : -1); if (!ds.length) return '';
+  const g = {}; ds.forEach(e => (g[who(e)] = g[who(e)] || []).push(e));
+  return `<div class="card"><h2>Khách còn nợ <span class="cnt">${fmt(ds.reduce((s, e) => s + inc(e), 0))}</span></h2>${Object.entries(g).sort((a, b) => b[1].length - a[1].length).map(([n, xs]) => `<details ${xs.length > 1 ? 'open' : ''}><summary style="justify-content:space-between;gap:8px"><span>${esc(n)} <span class="cnt">${xs.length} cuốc</span></span><b class="amt">${fmt(xs.reduce((s, e) => s + inc(e), 0))}</b></summary><ul class="list">${xs.map(e => `<li><div>${vnDate(e.d)} · ${APPS[e.app]}<small>${esc(e.note)}</small></div><div class="acts"><span class="amt">${fmt(inc(e))}</span><label class="chk"><input type="checkbox" data-paid="${esc(e.id)}"> Đã trả</label></div></li>`).join('')}</ul></details>`).join('')}<p class="cnt" style="margin:8px 0 0">Gom theo tên khách là phần đầu ô Ghi chú (trước dấu phẩy).</p></div>`;
+}
+
+function tkView() {
+  const R = range(); store.ensureRange(R.a, R.b);
+  const xs = E().filter(inR(R)), th = xs.filter(e => e.t === 'thu');
+  const sum = (a, fn) => th.filter(e => !a || e.app === a).reduce((s, e) => s + fn(e), 0), cnt = a => th.filter(e => !a || e.app === a).length;
+  const thu = sum(null, inc), chi = xs.reduce((s, e) => s + cost(e), 0), cu = th.length, no = sum(null, e => e.no ? inc(e) : 0);
+  const cats = catsOf(xs, ' (trong cuốc)');
+  const keys = R.months || (R.days.length > 1 ? R.days : []);
+  const bars = keys.map(p => { const z = th.filter(e => e.d.startsWith(p)); return { l: R.months ? Number(p.slice(5)) : Number(p.slice(8)), x: z.filter(e => e.app === 'xanh').reduce((s, e) => s + inc(e), 0), g: z.filter(e => e.app === 'grab').reduce((s, e) => s + inc(e), 0) }; });
+  const mx = Math.max(1, ...bars.map(b => b.x + b.g)), every = bars.length > 20 ? 5 : 1;
+  return `<div class="card"><div class="seg s5">${[['ngay', 'Ngày'], ['tuan', 'Tuần'], ['thang', 'Tháng'], ['nam', 'Năm'], ['tc', 'Tự chọn']].map(([v, n]) => `<button class="${per === v ? 'on' : ''}" data-per="${v}">${n}</button>`).join('')}</div>
+ ${per === 'tc' ? `<div class="rng"><div><label for="rf">Từ ngày</label><input type="date" id="rf" value="${rFrom}"></div><div><label for="rt">Đến ngày</label><input type="date" id="rt" value="${rTo}"></div></div><div class="nav" style="justify-content:center"><b>${R.lab}</b></div>`
+      : `<div class="nav"><button data-mv="-1" aria-label="Trước">‹</button><b>${R.lab}</b><button data-mv="1" aria-label="Sau">›</button></div>`}</div>
+ <div class="card"><div class="kpi"><div class="hl"><small>Lợi nhuận (thu − chi, đã gồm nợ)</small><b>${fmt(thu - chi)}</b></div>
+ <div><small>Tổng thu</small><b>${fmt(thu)}</b></div><div><small>Tổng chi</small><b>${fmt(chi)}</b></div>
+ <div class="warn"><small>Khách còn nợ</small><b>${fmt(no)}</b></div><div><small>Tiền đã cầm về</small><b>${fmt(thu - chi - no)}</b></div>
+ <div><small>Số cuốc</small><b>${cu}</b></div><div><small>Lãi / cuốc</small><b>${cu ? fmt((thu - chi) / cu) : '–'}</b></div></div></div>
+ <div class="card"><h2>Thu theo app</h2><table><tr><th></th><th>Xanh SM</th><th>Grab</th><th>Tổng</th></tr>
+ ${[['Ròng', e => e.rong || 0], ['Thưởng', e => e.thuong || 0], ['Tip', e => e.tip || 0]].map(([n, fn]) => `<tr><td>${n}</td><td>${k(sum('xanh', fn))}</td><td>${k(sum('grab', fn))}</td><td>${k(sum(null, fn))}</td></tr>`).join('')}
+ <tr><td>Số cuốc</td><td>${cnt('xanh')}</td><td>${cnt('grab')}</td><td>${cu}</td></tr>
+ <tr class="t"><td>Tổng thu</td><td>${k(sum('xanh', inc))}</td><td>${k(sum('grab', inc))}</td><td>${k(thu)}</td></tr></table></div>
+ ${bars.length ? `<div class="card"><h2>Thu theo ${R.months ? 'tháng' : 'ngày'}</h2><div class="chart">${bars.map((b, i) => `<div title="${b.l}: ${fmt(b.x + b.g)}"><i style="height:${b.g / mx * 100}%;background:#119f4b"></i><i style="height:${b.x / mx * 100}%;background:#0a9fb5;border-radius:3px 3px 0 0"></i><span>${i % every === 0 ? b.l : ''}</span></div>`).join('')}</div><div class="legend"><span><i class="dot" style="background:#0a9fb5"></i>Xanh SM</span><span><i class="dot" style="background:#119f4b"></i>Grab</span></div></div>` : ''}
+ <div class="card"><h2>Chi phí theo loại</h2>${cats.length ? `<table>${cats.map(([c, v]) => `<tr><td>${esc(c)}</td><td>${fmt(v)}</td></tr>`).join('')}<tr class="t"><td>Tổng chi</td><td>${fmt(chi)}</td></tr></table>` : '<div class="empty">Không có khoản chi.</div>'}
+ <button class="btn2" data-csv="1">Xuất Excel (CSV) cho ${R.lab}</button></div>${debtCard()}`;
+}
+
+function weekDays() { const m = new Date(wref); m.setDate(wref.getDate() - ((wref.getDay() + 6) % 7)); return [...Array(7)].map((_, i) => { const x = new Date(m); x.setDate(m.getDate() + i); return iso(x); }); }
+function bcView() {
+  const ds = weekDays(); store.ensureRange(ds[0], ds[6]);
+  const xs = E().filter(e => e.d >= ds[0] && e.d <= ds[6]), th = xs.filter(e => e.t === 'thu');
+  const thu = th.reduce((s, e) => s + inc(e), 0), chi = xs.reduce((s, e) => s + cost(e), 0), no = th.filter(e => e.no).reduce((s, e) => s + inc(e), 0);
+  const rows = ds.map(d => { const z = xs.filter(e => e.d === d), t = z.filter(e => e.t === 'thu'), x = t.filter(e => e.app === 'xanh').reduce((s, e) => s + inc(e), 0), g = t.filter(e => e.app === 'grab').reduce((s, e) => s + inc(e), 0), c = z.reduce((s, e) => s + cost(e), 0); return { d, z, t, x, g, c, l: x + g - c }; });
+  const cats = catsOf(xs), best = rows.reduce((a, b) => b.l > a.l ? b : a, rows[0]);
+  const wl = vnDate(ds[0]).slice(0, 5) + ' – ' + vnDate(ds[6]);
+  return `<div class="card noprint"><div class="nav" style="margin:0"><button data-wk="-1" aria-label="Tuần trước">‹</button><b>Tuần ${wl}</b><button data-wk="1" aria-label="Tuần sau">›</button></div>
+ <button class="go" data-pdf="1" style="margin-top:10px">Xuất PDF báo cáo tuần</button><p class="cnt" style="margin:6px 0 0">iPhone: chọn Chia sẻ → Lưu vào Tệp. Android: chọn máy in "Lưu dưới dạng PDF".</p></div>
+ <div class="card rep" id="rep"><h3>Báo cáo tuần ${wl}</h3><div class="sub">Xanh SM + Grab · lập lúc ${hm()} ${vnDate(today())}</div>
+ <table><tr><td>Tổng thu</td><td>${fmt(thu)}</td></tr><tr><td>Tổng chi</td><td>${fmt(chi)}</td></tr><tr class="t"><td>Lợi nhuận</td><td>${fmt(thu - chi)}</td></tr><tr><td>Khách còn nợ</td><td class="neg">${fmt(no)}</td></tr><tr><td>Tiền đã cầm về</td><td>${fmt(thu - chi - no)}</td></tr><tr><td>Số cuốc</td><td>${th.length} (Xanh SM ${th.filter(e => e.app === 'xanh').length}, Grab ${th.filter(e => e.app === 'grab').length})</td></tr><tr><td>Lãi / cuốc</td><td>${th.length ? fmt((thu - chi) / th.length) : '–'}</td></tr>${xs.length ? `<tr><td>Ngày lãi cao nhất</td><td>${TH[parse(best.d).getDay()]} ${vnDate(best.d).slice(0, 5)} · ${k(best.l)}</td></tr>` : ''}</table>
+ <h2 style="margin-top:14px">Theo ngày</h2><table><tr><th>Ngày</th><th>Cuốc</th><th>XSM</th><th>Grab</th><th>Chi</th><th>Lãi</th></tr>
+ ${rows.map(r => `<tr><td>${TH[parse(r.d).getDay()]} ${vnDate(r.d).slice(0, 5)}</td><td>${r.t.length}</td><td>${k(r.x)}</td><td>${k(r.g)}</td><td>${k(r.c)}</td><td class="${r.l < 0 ? 'neg' : ''}">${k(r.l)}</td></tr>`).join('')}
+ <tr class="t"><td>Tổng</td><td>${th.length}</td><td>${k(rows.reduce((s, r) => s + r.x, 0))}</td><td>${k(rows.reduce((s, r) => s + r.g, 0))}</td><td>${k(chi)}</td><td>${k(thu - chi)}</td></tr></table>
+ <h2 style="margin-top:14px">Chi phí theo loại</h2><table>${cats.map(([c, v]) => `<tr><td>${esc(c)}</td><td>${fmt(v)}</td></tr>`).join('') || '<tr><td>Không có</td><td></td></tr>'}</table>
+ <h2 style="margin-top:14px">Chi tiết từng ngày</h2>${rows.filter(r => r.z.length).map(r => `<details><summary>${TH[parse(r.d).getDay()]} ${vnDate(r.d)} · ${r.t.length} cuốc · lãi ${k(r.l)}</summary><table>${r.z.slice().sort(byTime).map(e => e.t === 'thu' ? `<tr><td>${esc(e.tm)} ${e.app === 'xanh' ? 'XSM' : 'Grab'}${e.no ? ' <span class="tag">Nợ</span>' : ''}<br><small>${esc(e.note)}</small></td><td>+${k(inc(e))}${cost(e) ? '<br><small class="neg">−' + k(cost(e)) + '</small>' : ''}</td></tr>` : `<tr><td>Chi: ${esc(e.cat)}<br><small>${esc(e.note)}</small></td><td class="neg">−${k(e.amt)}</td></tr>`).join('')}</table></details>`).join('') || '<div class="empty">Tuần này chưa có dữ liệu.</div>'}</div>`;
+}
+
+function loginView() {
+  return `<div class="card" style="text-align:center;padding:28px 16px"><h2 style="justify-content:center">Đăng nhập để lưu dữ liệu</h2><p class="cnt">Dữ liệu lưu trên Firebase theo tài khoản Google, đổi điện thoại không mất.</p><button class="go" data-login="1">Đăng nhập bằng Google</button></div>`;
+}
+
+function render() {
+  document.body.dataset.t = tab;
+  $('#tabs').innerHTML = TABS.map(t => `<button class="${t.id === tab ? 'on' : ''}" data-tab="${t.id}">${LOGO[t.id] ? `<span class="logo ${t.id}">${LOGO[t.id]}</span>` : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${t.ic}</svg>`}${t.n}</button>`).join('');
+  if (!store.user) { $('#view').innerHTML = loginView(); header(); return; }
+  // giữ nguyên form đang gõ dở khi dữ liệu đồng bộ về
+  const draft = {}; document.querySelectorAll('#frm input,#frm textarea,#frm select').forEach(i => { if (i.id && i.id !== 'dt') draft[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
+  const opens = [...document.querySelectorAll('#view details')].map(d => d.open);
+  $('#view').innerHTML = tab === 'tk' ? tkView() : tab === 'chi' ? chiView() : tab === 'bc' ? bcView() : thuView(tab);
+  if (render.keep) { Object.entries(draft).forEach(([id, v]) => { const i = $('#frm #' + id); if (i) i.type === 'checkbox' ? i.checked = v : i.value = v; }); [...document.querySelectorAll('#view details')].forEach((d, i) => { if (i < opens.length) d.open = opens[i]; }); }
+  render.keep = true;
+  header();
+}
+const go = () => { render.keep = false; render(); };
+
+const num = id => { const v = $('#' + id); return v ? Number(String(v.value).replace(/\D/g, '')) || 0 : 0; };
+const val = id => ($('#' + id) || {}).value || '';
+const readTrip = () => ({ rong: num('rong'), thuong: num('thuong'), tip: num('tip'), bot: num('bot'), phiTen: val('phiTen'), phi: num('phi'), note: val('note').trim(), no: $('#no').checked });
+function open(html, m) { modal = m; $('#sheet').innerHTML = html; $('#mask').classList.add('on'); }
+function close() { modal = null; $('#mask').classList.remove('on'); $('#sheet').innerHTML = ''; }
+const btns = (ok, cls = 'pri') => `<div class="row2"><button type="button" data-close="1">Huỷ</button><button type="button" class="${cls}" data-ok="1">${ok}</button></div>`;
+const find = id => E().find(x => x.id === id);
+
+function csv() {
+  const R = range(), xs = E().filter(inR(R)).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : byTime(a, b));
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const head = ['Ngày', 'Giờ', 'Loại', 'App', 'Ròng', 'Thưởng', 'Tip', 'Trạm thu phí', 'Phí khác', 'Loại phí', 'Chi tiêu', 'Loại chi', 'Còn nợ', 'Ghi chú'];
+  const lines = xs.map(e => e.t === 'thu'
+    ? [vnDate(e.d), e.tm, 'Cuốc', APPS[e.app], e.rong, e.thuong, e.tip, e.bot, e.phi, e.phi ? e.phiTen : '', '', '', e.no ? 'Có' : '', e.note]
+    : [vnDate(e.d), e.tm, 'Chi', '', '', '', '', '', '', '', e.amt, e.cat, '', e.note]);
+  const text = '﻿' + [head, ...lines].map(r => r.map(q).join(',')).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'thu-chi_' + R.a + '_' + R.b + '.csv'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+function settingsSheet() {
+  const s = store.settings;
+  open(`<h3>Cài đặt</h3><div class="f">${money('goal', 'Mục tiêu lãi mỗi ngày', s.goal, 'w', false)}
+  <div class="w"><label for="cats">Loại chi (mỗi dòng một loại)</label><textarea id="cats" rows="6">${esc(s.chiCats.join('\n'))}</textarea></div></div>
+  <p class="cnt">${store.mode === 'local' ? 'Đang chạy chế độ thử: dữ liệu chỉ lưu trên trình duyệt này. Gắn Firebase để lưu online.' : 'Tài khoản: ' + esc(store.user && (store.user.email || store.user.name))}</p>
+  ${store.mode === 'firebase' && store.user ? '<button type="button" class="btn2" data-logout="1" style="margin-top:0">Đăng xuất</button>' : ''}${btns('Lưu')}`,
+  { ok() { const cats = val('cats').split('\n').map(x => x.trim()).filter(Boolean); store.saveSettings({ goal: num('goal') || 1000000, chiCats: cats.length ? cats : s.chiCats }); close(); go(); toast('Đã lưu cài đặt'); } });
+}
+
+document.addEventListener('click', async ev => {
+  if (ev.target.id === 'mask') return close();
+  const b = ev.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.tab) { tab = d.tab; pick = today(); try { localStorage.setItem('thuchi.tab', tab); } catch (_) {} go(); scrollTo(0, 0); }
+  else if (d.add) { const i = $('#' + d.add); i.value = (num(d.add) + Number(d.v)).toLocaleString('vi-VN'); }
+  else if (d.cat) { cat = d.cat; document.querySelectorAll('#chips button').forEach(x => x.classList.toggle('on', x.dataset.cat === cat)); }
+  else if (d.newcat) open(`<h3>Thêm loại chi</h3><label for="ncat">Tên loại</label><input id="ncat" class="tx">${btns('Thêm')}`, { ok() { const n = val('ncat').trim(); if (!n) return toast('Gõ tên loại'); const c = store.settings.chiCats.slice(); c.splice(Math.max(0, c.length - 1), 0, n); cat = n; store.saveSettings({ chiCats: c }); close(); go(); } });
+  else if (d.del) {
+    const e = find(d.del); if (!e) return;
+    if (e.no) return open(`<h3>Chưa xoá được</h3><p>Cuốc này khách còn nợ ${fmt(inc(e))}. Tick "Đã trả" trước rồi mới xoá được.</p><div class="row2"><button type="button" class="pri" data-close="1" style="grid-column:1/-1">Đã hiểu</button></div>`, { ok() {} });
+    open(`<h3>Xoá khoản này?</h3><p>${e.t === 'thu' ? 'Cuốc ' + APPS[e.app] + ' lúc ' + esc(e.tm) + ', ' + fmt(inc(e)) : esc(e.cat) + ', ' + fmt(e.amt)} ngày ${vnDate(e.d)}. Xoá rồi không lấy lại được.</p>${btns('Xoá', 'danger')}`, { ok() { store.remove(e.id); close(); toast('Đã xoá'); } });
+  }
+  else if (d.edit) {
+    const e = find(d.edit); if (!e) return;
+    const dt = `<div class="rng" style="margin:0 0 10px"><div><label for="ed">Ngày</label><input type="date" id="ed" value="${e.d}" max="${today()}"></div><div><label for="etm">Giờ</label><input type="time" id="etm" value="${esc(e.tm)}"></div></div>`;
+    if (e.t === 'thu') open(`<h3>Sửa cuốc ${APPS[e.app]}</h3>${dt}${tripFields(e)}${btns('Lưu')}`, { ok() { store.update(e.id, { ...readTrip(), d: val('ed') || e.d, tm: val('etm') || e.tm }); close(); toast('Đã lưu thay đổi'); } });
+    else open(`<h3>Sửa khoản chi</h3>${dt}<div class="f"><div class="w"><label for="ecat">Loại</label><select id="ecat">${[...new Set([...store.settings.chiCats, e.cat])].map(c => `<option ${c === e.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>${money('amt', 'Số tiền', e.amt, 'w', false)}<div class="w"><label for="note">Ghi chú</label><textarea id="note" rows="1">${esc(e.note)}</textarea></div></div>${btns('Lưu')}`, { ok() { const a = num('amt'); if (!a) return toast('Nhập số tiền'); store.update(e.id, { cat: val('ecat'), amt: a, note: val('note').trim(), d: val('ed') || e.d, tm: val('etm') || e.tm }); close(); toast('Đã lưu thay đổi'); } });
+  }
+  else if (d.close) close();
+  else if (d.ok && modal) modal.ok();
+  else if (d.per) { per = d.per; ref = new Date(); go(); }
+  else if (d.mv) { const m = Number(d.mv); if (per === 'ngay') ref.setDate(ref.getDate() + m); else if (per === 'tuan') ref.setDate(ref.getDate() + 7 * m); else if (per === 'thang') ref.setMonth(ref.getMonth() + m, 1); else ref.setFullYear(ref.getFullYear() + m); ref = new Date(ref); go(); }
+  else if (d.wk) { wref.setDate(wref.getDate() + 7 * Number(d.wk)); wref = new Date(wref); go(); }
+  else if (d.pdf) { document.querySelectorAll('#rep details').forEach(x => x.open = true); setTimeout(() => window.print(), 50); }
+  else if (d.csv) { try { csv(); } catch (_) { toast('Không tải được file trên trình duyệt này'); } }
+  else if (d.set) settingsSheet();
+  else if (d.login) { try { await store.signIn(); } catch (e) { toast('Đăng nhập lỗi: ' + (e.code || e.message)); } }
+  else if (d.logout) { close(); await store.signOut(); }
+});
+document.addEventListener('change', ev => {
+  const t = ev.target;
+  if (t.id === 'dt') { pick = t.value || today(); go(); }
+  else if (t.id === 'rf' || t.id === 'rt') { if (t.id === 'rf') rFrom = t.value || rFrom; else rTo = t.value || rTo; go(); }
+  else if (t.dataset.paid) { const e = find(t.dataset.paid); t.checked = false; if (!e) return; open(`<h3>Xác nhận khách đã trả?</h3><p>${esc(e.note || 'Khách')} trả ${fmt(inc(e))} cho cuốc ngày ${vnDate(e.d)}.</p>${btns('Đã trả')}`, { ok() { store.update(e.id, { no: false, paidAt: today() }); close(); toast('Đã xoá nợ'); } }); }
+});
+document.addEventListener('input', ev => { if (ev.target.matches('.in input')) { const n = Number(ev.target.value.replace(/\D/g, '')); ev.target.value = n ? n.toLocaleString('vi-VN') : ''; } });
+document.addEventListener('submit', async ev => {
+  ev.preventDefault(); const back = pick !== today();
+  if (tab === 'chi') { const a = num('amt'); if (!a) return toast('Nhập số tiền'); await store.add({ t: 'chi', d: pick, tm: hm(), cat, amt: a, note: val('note').trim() }); }
+  else { const e = { t: 'thu', app: tab, d: pick, tm: hm(), ...readTrip() }; if (!inc(e)) return toast('Nhập tiền Ròng của cuốc'); await store.add(e); }
+  const n = E().filter(e => e.t === 'thu' && e.app === tab && e.d === pick).length;
+  const msg = (tab === 'chi' ? 'Đã lưu' : 'Đã lưu cuốc thứ ' + n) + (back ? ' cho ' + vnDate(pick) + ', quay về hôm nay' : '');
+  pick = today(); go(); toast(msg);
+});
+// sang ngày mới khi app vẫn mở
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ready) go(); });
+
+store.init(() => { ready = true; go(); }).then(() => {
+  if (store.mode === 'local') $('#modeNote').hidden = false;
+}).catch(e => { console.error(e); $('#view').innerHTML = `<div class="card"><h2>Không tải được Firebase</h2><p class="cnt">Kiểm tra mạng hoặc file firebase-config.js. Lỗi: ${esc(e.message)}</p></div>`; });
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
