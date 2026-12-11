@@ -44,7 +44,8 @@ function header() {
 }
 
 const ical = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
-const dateBox = () => `<label class="date">${ical}<input type="date" id="dt" value="${pick}" max="${today()}" aria-label="Ngày"></label>`;
+const dateBox = () => `<label class="date${pick !== today() ? ' old' : ''}">${ical}<input type="date" id="dt" value="${pick}" max="${today()}" aria-label="Ngày"></label>`;
+const oldBar = () => pick !== today() ? `<div class="oldbar">Đang nhập cho ngày <b>${vnDate(pick)}</b><button type="button" data-today="1">Về hôm nay</button></div>` : '';
 const nv = v => v ? Number(v).toLocaleString('vi-VN') : '';
 const money = (id, l, v = 0, w = '', q = true) => `<div class="${w}"><label for="${id}">${l}</label><div class="in"><input id="${id}" inputmode="numeric" autocomplete="off" placeholder="0" value="${nv(v)}"><span>đ</span></div>${q ? `<div class="quick">${[10, 20, 50, 100].map(x => `<button type="button" data-add="${id}" data-v="${x * 1000}">+${x}k</button>`).join('')}</div>` : ''}</div>`;
 
@@ -61,13 +62,13 @@ const tripLine = e => `<li><div>${esc(e.tm)} · ${k(inc(e))}${e.no ? '<span clas
 
 function thuView(a) {
   const rows = E().filter(e => e.t === 'thu' && e.app === a && e.d === pick).sort(byTime).reverse();
-  return `<form class="card" id="frm"><h2><span><span class="logo ${a}">${LOGO[a]}</span>Thêm cuốc</span> ${dateBox()}</h2>${tripFields()}<button class="go">NHẬP CUỐC</button></form>
+  return `<form class="card" id="frm"><h2><span><span class="logo ${a}">${LOGO[a]}</span>Thêm cuốc</span> ${dateBox()}</h2>${oldBar()}${tripFields()}<button class="go">NHẬP CUỐC</button></form>
  <div class="card"><h2>${pick === today() ? 'Hôm nay' : vnDate(pick)} <span class="cnt">${rows.length} cuốc đã nhập</span></h2>${rows.length ? `<ul class="list">${rows.map(tripLine).join('')}</ul>` : '<div class="empty">Chưa có cuốc nào.</div>'}</div>`;
 }
 function chiView() {
   const cats = store.settings.chiCats; if (!cats.includes(cat)) cat = cats[0];
   const rows = E().filter(e => e.t === 'chi' && e.d === pick).sort(byTime).reverse();
-  return `<form class="card" id="frm"><h2>Chi tiêu ${dateBox()}</h2>
+  return `<form class="card" id="frm"><h2>Chi tiêu ${dateBox()}</h2>${oldBar()}
  <label>Loại chi</label><div class="chips" id="chips">${cats.map(c => `<button type="button" class="${c === cat ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}<button type="button" data-newcat="1">+ Thêm</button></div>
  <div class="f" style="margin-top:10px">${money('amt', 'Số tiền', 0, 'w')}<div class="w"><label for="note">Ghi chú (không bắt buộc)</label><textarea id="note" rows="1" placeholder="VD: thay dầu, trạm sạc…"></textarea></div></div>
  <button class="go">NHẬP</button></form>
@@ -159,11 +160,29 @@ function render() {
   render.keep = true;
   header();
 }
-const go = () => { render.keep = false; render(); };
+const go = () => { render.keep = false; render(); restoreDraft(); };
+// Bản nháp form: lưu vào máy để tắt màn hình / app bị tắt vẫn còn
+const DKEY = () => 'thuchi.draft.' + tab;
+function saveDraft() {
+  const f = $('#frm'); if (!f) return; const o = {};
+  f.querySelectorAll('input,textarea,select').forEach(i => { if (i.id && i.id !== 'dt') o[i.id] = i.type === 'checkbox' ? i.checked : i.value; });
+  const empty = Object.entries(o).every(([key, v]) => v === '' || v === false || key === 'phiTen');
+  try { empty ? localStorage.removeItem(DKEY()) : localStorage.setItem(DKEY(), JSON.stringify(o)); } catch (_) {}
+}
+function restoreDraft() {
+  let o; try { o = JSON.parse(localStorage.getItem(DKEY())); } catch (_) {} if (!o) return;
+  Object.entries(o).forEach(([id, v]) => { const i = $('#frm #' + id); if (i) i.type === 'checkbox' ? i.checked = v : i.value = v; });
+}
+const clearDraft = () => { try { localStorage.removeItem(DKEY()); } catch (_) {} };
+// Ngày đang nhập: giữ nguyên sau khi lưu, nhớ cả khi tắt app
+try { const p = localStorage.getItem('thuchi.pick'); if (p && p <= today()) pick = p; } catch (_) {}
+const setPick = v => { pick = v && v <= today() ? v : today(); try { localStorage.setItem('thuchi.pick', pick); } catch (_) {} };
 
-const num = id => { const v = $('#' + id); return v ? Number(String(v.value).replace(/\D/g, '')) || 0 : 0; };
-const val = id => ($('#' + id) || {}).value || '';
-const readTrip = () => ({ rong: num('rong'), thuong: num('thuong'), tip: num('tip'), bot: num('bot'), phiTen: val('phiTen'), phi: num('phi'), note: val('note').trim(), no: $('#no').checked });
+const scope = () => modal ? $('#sheet') : document;
+const $$ = id => scope().querySelector('#' + id);
+const num = id => { const v = $$(id); return v ? Number(String(v.value).replace(/\D/g, '')) || 0 : 0; };
+const val = id => ($$(id) || {}).value || '';
+const readTrip = () => ({ rong: num('rong'), thuong: num('thuong'), tip: num('tip'), bot: num('bot'), phiTen: val('phiTen'), phi: num('phi'), note: val('note').trim(), no: !!($$('no') || {}).checked });
 function open(html, m) { modal = m; $('#sheet').innerHTML = html; $('#mask').classList.add('on'); }
 function close() { modal = null; $('#mask').classList.remove('on'); $('#sheet').innerHTML = ''; }
 const btns = (ok, cls = 'pri') => `<div class="row2"><button type="button" data-close="1">Huỷ</button><button type="button" class="${cls}" data-ok="1">${ok}</button></div>`;
@@ -193,8 +212,8 @@ function settingsSheet() {
 document.addEventListener('click', async ev => {
   if (ev.target.id === 'mask') return close();
   const b = ev.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.tab) { tab = d.tab; pick = today(); try { localStorage.setItem('thuchi.tab', tab); } catch (_) {} go(); scrollTo(0, 0); }
-  else if (d.add) { const i = $('#' + d.add); i.value = (num(d.add) + Number(d.v)).toLocaleString('vi-VN'); }
+  if (d.tab) { tab = d.tab; try { localStorage.setItem('thuchi.tab', tab); } catch (_) {} go(); scrollTo(0, 0); }
+  else if (d.add) { const i = $$(d.add); i.value = (num(d.add) + Number(d.v)).toLocaleString('vi-VN'); }
   else if (d.cat) { cat = d.cat; document.querySelectorAll('#chips button').forEach(x => x.classList.toggle('on', x.dataset.cat === cat)); }
   else if (d.newcat) open(`<h3>Thêm loại chi</h3><label for="ncat">Tên loại</label><input id="ncat" class="tx">${btns('Thêm')}`, { ok() { const n = val('ncat').trim(); if (!n) return toast('Gõ tên loại'); const c = store.settings.chiCats.slice(); c.splice(Math.max(0, c.length - 1), 0, n); cat = n; store.saveSettings({ chiCats: c }); close(); go(); } });
   else if (d.del) {
@@ -208,6 +227,7 @@ document.addEventListener('click', async ev => {
     if (e.t === 'thu') open(`<h3>Sửa cuốc ${APPS[e.app]}</h3>${dt}${tripFields(e)}${btns('Lưu')}`, { ok() { store.update(e.id, { ...readTrip(), d: val('ed') || e.d, tm: val('etm') || e.tm }); close(); toast('Đã lưu thay đổi'); } });
     else open(`<h3>Sửa khoản chi</h3>${dt}<div class="f"><div class="w"><label for="ecat">Loại</label><select id="ecat">${[...new Set([...store.settings.chiCats, e.cat])].map(c => `<option ${c === e.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>${money('amt', 'Số tiền', e.amt, 'w', false)}<div class="w"><label for="note">Ghi chú</label><textarea id="note" rows="1">${esc(e.note)}</textarea></div></div>${btns('Lưu')}`, { ok() { const a = num('amt'); if (!a) return toast('Nhập số tiền'); store.update(e.id, { cat: val('ecat'), amt: a, note: val('note').trim(), d: val('ed') || e.d, tm: val('etm') || e.tm }); close(); toast('Đã lưu thay đổi'); } });
   }
+  else if (d.today) { saveDraft(); setPick(today()); go(); }
   else if (d.close) close();
   else if (d.ok && modal) modal.ok();
   else if (d.per) { per = d.per; ref = new Date(); go(); }
@@ -221,21 +241,22 @@ document.addEventListener('click', async ev => {
 });
 document.addEventListener('change', ev => {
   const t = ev.target;
-  if (t.id === 'dt') { pick = t.value || today(); go(); }
+  if (t.id === 'dt') { saveDraft(); setPick(t.value); go(); }
   else if (t.id === 'rf' || t.id === 'rt') { if (t.id === 'rf') rFrom = t.value || rFrom; else rTo = t.value || rTo; go(); }
   else if (t.dataset.paid) { const e = find(t.dataset.paid); t.checked = false; if (!e) return; open(`<h3>Xác nhận khách đã trả?</h3><p>${esc(e.note || 'Khách')} trả ${fmt(inc(e))} cho cuốc ngày ${vnDate(e.d)}.</p>${btns('Đã trả')}`, { ok() { store.update(e.id, { no: false, paidAt: today() }); close(); toast('Đã xoá nợ'); } }); }
 });
-document.addEventListener('input', ev => { if (ev.target.matches('.in input')) { const n = Number(ev.target.value.replace(/\D/g, '')); ev.target.value = n ? n.toLocaleString('vi-VN') : ''; } });
+document.addEventListener('input', ev => { if (ev.target.closest('#frm')) setTimeout(saveDraft, 0); if (ev.target.matches('.in input')) { const n = Number(ev.target.value.replace(/\D/g, '')); ev.target.value = n ? n.toLocaleString('vi-VN') : ''; } });
 document.addEventListener('submit', async ev => {
-  ev.preventDefault(); const back = pick !== today();
+  ev.preventDefault(); if (modal) return; const back = pick !== today();
   if (tab === 'chi') { const a = num('amt'); if (!a) return toast('Nhập số tiền'); await store.add({ t: 'chi', d: pick, tm: hm(), cat, amt: a, note: val('note').trim() }); }
   else { const e = { t: 'thu', app: tab, d: pick, tm: hm(), ...readTrip() }; if (!inc(e)) return toast('Nhập tiền Ròng của cuốc'); await store.add(e); }
   const n = E().filter(e => e.t === 'thu' && e.app === tab && e.d === pick).length;
-  const msg = (tab === 'chi' ? 'Đã lưu' : 'Đã lưu cuốc thứ ' + n) + (back ? ' cho ' + vnDate(pick) + ', quay về hôm nay' : '');
-  pick = today(); go(); toast(msg);
+  const msg = (tab === 'chi' ? 'Đã lưu' : 'Đã lưu cuốc thứ ' + n) + (back ? ' cho ngày ' + vnDate(pick) : '');
+  clearDraft(); go(); toast(msg);
 });
 // sang ngày mới khi app vẫn mở
-document.addEventListener('visibilitychange', () => { if (!document.hidden && ready) go(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveDraft(); else if (ready) render(); });
+addEventListener('pagehide', saveDraft);
 
 store.init(() => { ready = true; go(); }).then(() => {
   if (store.mode === 'local') $('#modeNote').hidden = false;

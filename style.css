@@ -104,3 +104,7 @@ h2 .logo{width:24px;height:24px;margin-right:6px;vertical-align:-6px}
 .gear{position:absolute;right:10px;top:max(8px,env(safe-area-inset-top));width:36px;height:36px;border-radius:10px;border:0;background:rgba(255,255,255,.18);color:#fff;display:flex;align-items:center;justify-content:center}
 .note[hidden]{display:none}
 @media print{.noprint,.tabs,.toast,.mask,.top,.note{display:none!important}body{background:#fff}.app{max-width:none}.rep details{display:block}.rep summary{font-weight:700;color:#14201d}}
+.date.old{background:#fde7e1;color:#8a2a0c}
+.oldbar{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fde7e1;color:#8a2a0c;border-radius:10px;padding:6px 10px;margin:0 0 10px;font-size:13px}
+.oldbar button{border:0;background:#8a2a0c;color:#fff;border-radius:8px;height:30px;padding:0 10px;font:700 12px "Be Vietnam Pro",sans-serif;white-space:nowrap}
+.logo{font-size:10px;letter-spacing:-.5px}
