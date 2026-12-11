@@ -53,6 +53,7 @@ tr.t td{font-weight:800}
 .chart i{display:block;border-radius:3px 3px 0 0}.chart span{font-size:11px;color:var(--mute);text-align:center;height:16px}
 .legend{display:flex;gap:14px;font-size:13px;color:var(--mute);margin-top:8px;flex-wrap:wrap}
 .tabs{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+.ver{position:absolute;right:8px;bottom:calc(100% + 4px);font-size:10px;line-height:1;color:var(--mute);opacity:.7;pointer-events:none}
 .tabs div{display:grid;grid-template-columns:repeat(5,1fr);width:100%;max-width:480px}
 .tabs button{height:64px;border:0;background:none;color:var(--mute);font:600 11px "Be Vietnam Pro",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 .tabs button svg{width:24px;height:24px}.tabs button.on{color:var(--ac)}
