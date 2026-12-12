@@ -1,5 +1,5 @@
 // Service worker: lưu sẵn giao diện để mở app khi mất mạng. Dữ liệu offline do Firestore tự lo.
-const CACHE = 'thuchi-1.0.0'; // đổi theo số phiên bản mỗi lần cập nhật
+const CACHE = 'thuchi-1.1.0'; // đổi theo số phiên bản mỗi lần cập nhật
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'store.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
