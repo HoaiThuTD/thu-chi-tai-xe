@@ -53,6 +53,7 @@ tr.t td{font-weight:800}
 .chart i{display:block;border-radius:3px 3px 0 0}.chart span{font-size:11px;color:var(--mute);text-align:center;height:16px}
 .legend{display:flex;gap:14px;font-size:13px;color:var(--mute);margin-top:8px;flex-wrap:wrap}
 .tabs{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:center;padding-bottom:env(safe-area-inset-bottom)}
+.ver{position:absolute;right:8px;bottom:calc(100% + 4px);font-size:10px;line-height:1;color:var(--mute);opacity:.7;pointer-events:none}
 .tabs div{display:grid;grid-template-columns:repeat(5,1fr);width:100%;max-width:480px}
 .tabs button{height:64px;border:0;background:none;color:var(--mute);font:600 11px "Be Vietnam Pro",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}
 .tabs button svg{width:24px;height:24px}.tabs button.on{color:var(--ac)}
@@ -108,3 +109,16 @@ h2 .logo{width:24px;height:24px;margin-right:6px;vertical-align:-6px}
 .oldbar{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#fde7e1;color:#8a2a0c;border-radius:10px;padding:6px 10px;margin:0 0 10px;font-size:13px}
 .oldbar button{border:0;background:#8a2a0c;color:#fff;border-radius:8px;height:30px;padding:0 10px;font:700 12px "Be Vietnam Pro",sans-serif;white-space:nowrap}
 .logo{font-size:10px;letter-spacing:-.5px}
+/* Ver 1.1.0: tương phản và cỡ nút (UI UX Pro Max). --ac là nền có chữ trắng, --act là màu chữ/viền nhấn */
+:root{--ac:#087f91;--act:light-dark(#087f91,#3cc3d6);--acs:light-dark(#e2f5f8,#10333a);--good:light-dark(#0f7a4a,#3fbf86);--bad:light-dark(#b8401f,#f07a55)}
+body[data-t=grab]{--ac:#0e7d3c;--act:light-dark(#0e7d3c,#3fbf6e)}
+body[data-t=chi]{--ac:#b8520f;--act:light-dark(#b8520f,#f0904f)}
+body[data-t=bc]{--act:light-dark(#7a3fa8,#bb8ce0)}
+body[data-t=tk]{--act:light-dark(#2d4a8a,#91a9e3)}
+.tabs button.on{color:var(--act)}.btn2{color:var(--act);border-color:var(--act)}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline-color:var(--act);border-color:var(--act)}
+.logo.xanh{background:#087f91}.logo.grab{background:#0e7d3c}
+.quick button{height:36px;font-size:13px}
+.seg button{height:44px}.chips button{height:40px}
+.tabs button{font-size:12px}.goal{font-size:12px}
+.chart{gap:3px}.chart div{gap:1px}.chart span{font-size:12px;height:17px}
