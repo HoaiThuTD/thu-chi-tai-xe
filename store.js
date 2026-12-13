@@ -11,7 +11,7 @@ const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.get
 // Các khoảng cũ hơn được tải một lần khi cần (thống kê năm, tháng trước…).
 function liveFrom() { const d = new Date(); d.setDate(1); d.setDate(d.getDate() - 7); return iso(d); }
 
-const DEFAULT_SETTINGS = { goal: 1000000, chiCats: ['Sạc', 'Ăn uống', 'Bảo dưỡng', 'Rửa xe', 'Gửi xe', 'Trạm thu phí', 'Khác'] };
+const DEFAULT_SETTINGS = { goal: 1000000, chiCats: ['Sạc', 'Ăn uống', 'Bảo dưỡng', 'Rửa xe', 'Gửi xe', 'Trạm thu phí', 'Khác'], pnCats: ['Đăng kiểm', 'Bảo hiểm xe', 'Phí đường bộ', 'Bảo dưỡng lớn', 'Thay lốp', 'Sửa chữa', 'Khác'] };
 
 export function createStore(onChange) {
   const entries = new Map();
@@ -72,6 +72,8 @@ export function createStore(onChange) {
       col = F.collection(db, 'users', u.uid, 'entries');
       userDoc = F.doc(db, 'users', u.uid);
       unsubs.push(F.onSnapshot(F.query(col, F.where('d', '>=', liveFrom())), s => { put(s); emit(); }, err => console.error(err)));
+      // Phí năm (đăng kiểm, bảo hiểm…): ít khoản, luôn tải hết để tính năm và nhắc hạn
+      unsubs.push(F.onSnapshot(F.query(col, F.where('t', '==', 'pn')), s => { put(s); emit(); }, err => console.error(err)));
       unsubs.push(F.onSnapshot(F.query(col, F.where('no', '==', true)), s => { put(s); emit(); }, err => console.error(err)));
       unsubs.push(F.onSnapshot(userDoc, s => { if (s.exists()) settings = { ...DEFAULT_SETTINGS, ...(s.data().settings || {}) }; emit(); }));
       onAuth(api.user);
